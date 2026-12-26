@@ -101,12 +101,6 @@
 
     nixd.url = "github:nix-community/nixd";
 
-    ensky.url = "github:wozeparrot/ensky";
-    ensky.inputs = {
-      nixpkgs.follows = "nixpkgs";
-      flake-utils.follows = "flake-utils";
-    };
-
     seaweedfs.url = "github:wozeparrot/seaweedfs-nix";
     seaweedfs.inputs = {
       nixpkgs.follows = "nixpkgs";
@@ -227,10 +221,6 @@
         };
         nixd = {
           inherit (inputs.nixd) packages;
-        };
-        ensky = {
-          inherit (inputs.ensky) packages;
-          modules = inputs.ensky.nixosModules;
         };
         seaweedfs = {
           inherit (inputs.seaweedfs) packages;
@@ -378,7 +368,6 @@
                 # import external modules
                 imports = [
                   ./common/modules/solarsys
-                  ./common/modules/ensky
                 ]
                 ++ (nixpkgs.lib.mapAttrsToList (n: v: v.modules."${n}") (
                   nixpkgs.lib.filterAttrs (_: nixpkgs.lib.hasAttr "modules") external
@@ -529,10 +518,6 @@
                         path = "./satellites/taurus/amateru/wg_private";
                         destination = "/keys/wg_private";
                       };
-                      ensky_gossip_secret = {
-                        path = "./satellites/common/ensky_gossip_secret";
-                        destination = "/keys/ensky_gossip_secret";
-                      };
                       grafana_secret_key = {
                         path = "./satellites/taurus/amateru/grafana_secret_key";
                         destination = "/keys/grafana_secret_key";
@@ -561,10 +546,6 @@
                       wg_private = {
                         path = "./satellites/taurus/arion/wg_private";
                         destination = "/keys/wg_private";
-                      };
-                      ensky_gossip_secret = {
-                        path = "./satellites/common/ensky_gossip_secret";
-                        destination = "/keys/ensky_gossip_secret";
                       };
                       nextcloud_adminpass = {
                         path = "./satellites/taurus/arion/nextcloud_adminpass";
@@ -596,10 +577,6 @@
                         path = "./satellites/taurus/auriga/wg_private";
                         destination = "/keys/wg_private";
                       };
-                      ensky_gossip_secret = {
-                        path = "./satellites/common/ensky_gossip_secret";
-                        destination = "/keys/ensky_gossip_secret";
-                      };
                     };
 
                     core = nixpkgs.lib.nixosSystem {
@@ -624,10 +601,6 @@
                       wg_private = {
                         path = "./satellites/taurus/arkas/wg_private";
                         destination = "/keys/wg_private";
-                      };
-                      ensky_gossip_secret = {
-                        path = "./satellites/common/ensky_gossip_secret";
-                        destination = "/keys/ensky_gossip_secret";
                       };
                     };
 
@@ -656,10 +629,6 @@
                       wg_private = {
                         path = "./satellites/taurus/ahra/wg_private";
                         destination = "/keys/wg_private";
-                      };
-                      ensky_gossip_secret = {
-                        path = "./satellites/common/ensky_gossip_secret";
-                        destination = "/keys/ensky_gossip_secret";
                       };
                     };
 
@@ -751,10 +720,6 @@
                       wg_private = {
                         path = "./satellites/taurus/yanyan/wg_private";
                         destination = "/keys/wg_private";
-                      };
-                      ensky_gossip_secret = {
-                        path = "./satellites/common/ensky_gossip_secret";
-                        destination = "/keys/ensky_gossip_secret";
                       };
                       porkbun_ddns_config = {
                         path = "./satellites/taurus/yanyan/porkbun-ddns-config.json";
