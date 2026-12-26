@@ -1106,7 +1106,7 @@ in
 
       # -- Editing --
       nvim-autopairs.enable = true;
-      nvim-ts-autotag.enable = true;
+      ts-autotag.enable = true;
 
       # -- AI --
       copilot-lua = {

@@ -55,7 +55,6 @@
     swh_lv2
     talentedhack
     tunefish
-    vocproc
     x42-gmsynth
     x42-plugins
     yoshimi

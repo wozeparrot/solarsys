@@ -238,7 +238,6 @@
       pamixer
       bankstown-lv2
 
-      gtk-engine-murrine
       hicolor-icon-theme
       adwaita-icon-theme
       papirus-icon-theme

@@ -57,6 +57,7 @@
       nixpkgs.follows = "nixpkgs";
     };
 
+
     hyprpaper.url = "github:hyprwm/hyprpaper";
     hyprpaper.inputs = {
       nixpkgs.follows = "nixpkgs";
@@ -136,6 +137,14 @@
 
     mcsr-nixos.url = "https://git.uku3lig.net/uku/mcsr-nixos/archive/main.tar.gz";
     mcsr-nixos.inputs.nixpkgs.follows = "nixpkgs";
+
+    herdr.url = "github:ogulcancelik/herdr";
+    herdr.inputs = {
+      nixpkgs.follows = "nixpkgs";
+    };
+
+    disko.url = "github:nix-community/disko";
+    disko.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =
@@ -247,6 +256,12 @@
           hm-modules = {
             mcsr-nixos = inputs.mcsr-nixos.homeManagerModules.waywall;
           };
+        };
+        herdr = {
+          inherit (inputs.herdr) packages;
+        };
+        disko = {
+          modules = inputs.disko.nixosModules;
         };
       };
 
@@ -363,6 +378,7 @@
                 # import external modules
                 imports = [
                   ./common/modules/solarsys
+                  ./common/modules/ensky
                 ]
                 ++ (nixpkgs.lib.mapAttrsToList (n: v: v.modules."${n}") (
                   nixpkgs.lib.filterAttrs (_: nixpkgs.lib.hasAttr "modules") external
@@ -707,6 +723,22 @@
                     system = "aarch64-linux";
                     pkgs = configNixpkgs' [
                       (final: prev: { makeModulesClosure = x: prev.makeModulesClosure (x // { allowMissing = true; }); })
+                      (final: prev: {
+                        linuxPackages_latest = prev.linuxPackages_latest.extend (
+                          lpfinal: lpprev: {
+                            amneziawg = lpprev.amneziawg.overrideAttrs (old: {
+                              patches = (old.patches or [ ]) ++ [
+                                (prev.fetchpatch2 {
+                                  name = "fix-ipv6-stub-linux-7.1.patch";
+                                  url = "https://github.com/amnezia-vpn/amneziawg-linux-kernel-module/commit/2a764691e22f15770aa1551ecae12c0431dbd651.patch?full_index=1";
+                                  stripLen = 1;
+                                  hash = "sha256-0BcCDBu5XHk1kTrx/24Nwq15n01tCRqnQfBkEvzJmxs=";
+                                })
+                              ];
+                            });
+                          }
+                        );
+                      })
                     ] system;
                   in
                   {
@@ -724,6 +756,26 @@
                         path = "./satellites/common/ensky_gossip_secret";
                         destination = "/keys/ensky_gossip_secret";
                       };
+                      porkbun_ddns_config = {
+                        path = "./satellites/taurus/yanyan/porkbun-ddns-config.json";
+                        destination = "/keys/porkbun-ddns-config.json";
+                      };
+                      awg_private = {
+                        path = "./satellites/taurus/yanyan/awg_private";
+                        destination = "/keys/awg_private";
+                      };
+                      xray_private_key = {
+                        path = "./satellites/taurus/yanyan/xray-private-key";
+                        destination = "/keys/xray-private-key";
+                      };
+                      xray_client_uuid = {
+                        path = "./satellites/common/xray-client-uuid";
+                        destination = "/keys/xray-client-uuid";
+                      };
+                      xray_short_id = {
+                        path = "./satellites/common/xray-short-id";
+                        destination = "/keys/xray-short-id";
+                      };
                     };
 
                     core = nixpkgs.lib.nixosSystem {
@@ -733,6 +785,126 @@
                   };
               };
             };
+
+          proxies =
+            let
+              makeModules = pkgs: hostFile: makeModules' "proxies" pkgs hostFile;
+              specialArgs = {
+                inherit inputs;
+              };
+
+              makeProxy =
+                {
+                  name,
+                  host,
+                  diskDevice ? "/dev/vda",
+                  provider ? null,
+                  realityDest ? "www.utoronto.ca:443",
+                  realityServerName ? "www.utoronto.ca",
+                  staticSite ? false,
+                  domain ? null,
+                }:
+                let
+                  system = "x86_64-linux";
+                  pkgs = configNixpkgs system;
+                  providerModule =
+                    if provider == "digitalocean" then
+                      [ ./planets/proxies/common/profiles/digitalocean.nix ]
+                    else
+                      [ ];
+                  staticSiteModule =
+                    if staticSite then
+                      [ ./planets/proxies/common/profiles/static-site.nix ]
+                    else
+                      [ ];
+                  # when running a static site, REALITY dest is the local nginx
+                  actualDest =
+                    if staticSite then
+                      "127.0.0.1:8443"
+                    else
+                      realityDest;
+                  actualServerName =
+                    if staticSite then
+                      domain
+                    else
+                      realityServerName;
+                in
+                {
+                  trajectory = {
+                    inherit host;
+                    port = 22;
+                  };
+                  orbits = [ ];
+                  satellites = {
+                    wg_private = {
+                      path = "./satellites/proxies/${name}/wg_private";
+                      destination = "/keys/wg_private";
+                    };
+                    xray_private_key = {
+                      path = "./satellites/proxies/${name}/xray-private-key";
+                      destination = "/keys/xray-private-key";
+                    };
+                    xray_client_uuid = {
+                      path = "./satellites/common/xray-client-uuid";
+                      destination = "/keys/xray-client-uuid";
+                    };
+                    xray_short_id = {
+                      path = "./satellites/common/xray-short-id";
+                      destination = "/keys/xray-short-id";
+                    };
+                  };
+                  core = nixpkgs.lib.nixosSystem {
+                    inherit system specialArgs;
+                    modules = makeModules pkgs ./planets/proxies/common/host.nix
+                      ++ providerModule
+                      ++ staticSiteModule
+                      ++ [
+                      { networking.hostName = name; }
+                      { disko.devices.disk.main.device = diskDevice; }
+                      {
+                        ss.xray-relay = {
+                          realityDest = actualDest;
+                          realityServerNames = [ actualServerName ];
+                        };
+                      }
+                    ];
+                  };
+                };
+            in
+            {
+              moons = {
+                proxy-do-sgp = makeProxy {
+                  name = "proxy-do-sgp";
+                  host = "146.190.109.121";
+                  provider = "digitalocean";
+                  realityDest = "www.nus.edu.sg:443";
+                  realityServerName = "www.nus.edu.sg";
+                };
+                proxy-ovh-sgp = makeProxy {
+                  name = "proxy-ovh-sgp";
+                  host = "139.99.90.223";
+                  diskDevice = "/dev/sda";
+                  realityDest = "www.smu.edu.sg:443";
+                  realityServerName = "www.smu.edu.sg";
+                };
+                proxy-tinymod = makeProxy {
+                  name = "proxy-tinymod";
+                  host = "66.42.45.45";
+                  staticSite = true;
+                  domain = "tinymod.dev";
+                };
+              };
+            };
         };
+
+      nixosConfigurations =
+        let
+          allMoons = nixpkgs.lib.foldlAttrs (acc: planet: v:
+            acc // nixpkgs.lib.mapAttrs' (name: moon:
+              nixpkgs.lib.nameValuePair "${planet}-${name}" moon.core
+            ) v.moons
+          ) { } self.planets;
+        in
+        allMoons;
     };
 }

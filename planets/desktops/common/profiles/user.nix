@@ -8,6 +8,7 @@
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKPL+OWmcGo4IlL+LUz9uEgOH8hk0JIN3DXEV8sdgxPB wozeparrot"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKDJ6H7HJS/eY/61YfWF+vjFvhlo8KI9UeBO1CQhx26G wozeparrot"
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKYccKmnPdufF33EjpXGupKmvMLQ//YlOMkL4v24OV6"
     ];
     extraGroups = [
       "adbusers"

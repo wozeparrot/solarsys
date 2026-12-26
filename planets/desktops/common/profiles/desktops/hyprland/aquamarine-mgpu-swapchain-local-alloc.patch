@@ -1,0 +1,86 @@
+diff --git a/src/backend/drm/DRM.cpp b/src/backend/drm/DRM.cpp
+index a917428..15e2d82 100644
+--- a/src/backend/drm/DRM.cpp
++++ b/src/backend/drm/DRM.cpp
+@@ -1691,8 +1691,15 @@ void Aquamarine::CDRMBackend::onReady() {
+         backend->log(AQ_LOG_DEBUG, std::format("drm: onReady: connector {} has output name {}", c->id, c->output->name));
+ 
+         // swapchain has to be created here because allocator is absent in connect if not ready
+-        auto primaryBackend  = primary ? primary : self;
+-        c->output->swapchain = CSwapchain::create(backend->primaryAllocator, primaryBackend.lock());
++        auto primaryBackend    = primary ? primary : self;
++        // For non-primary (display) GPUs, allocate the output swapchain on the local GPU's
++        // allocator. Buffers allocated on a dGPU land in its local VRAM, which the display
++        // GPU cannot read over PCIe (no P2P, typical for eGPUs), so the display side
++        // samples zeros and the output stays black despite successful commits.
++        if (primary && !rendererState.allocator)
++            rendererState.allocator = CGBMAllocator::create(backend->reopenDRMNode(gpu->fd), backend);
++        const auto SWAPCHAIN_ALLOC = primary && rendererState.allocator ? rendererState.allocator : backend->primaryAllocator;
++        c->output->swapchain   = CSwapchain::create(SWAPCHAIN_ALLOC, primaryBackend.lock());
+         c->output->swapchain->reconfigure(SSwapchainOptions{.length = 0, .scanout = true, .multigpu = !!primary, .scanoutOutput = c->output}); // mark the swapchain for scanout
+         c->output->needsFrame = true;
+ 
+@@ -2272,7 +2279,12 @@ void Aquamarine::SDRMConnector::connect(drmModeConnector* connector) {
+     }
+ 
+     auto primaryBackend = backend->primary ? backend->primary : backend;
+-    output->swapchain   = CSwapchain::create(backend->backend->primaryAllocator, primaryBackend.lock());
++    // For non-primary (display) GPUs, allocate the output swapchain on the local GPU's
++    // allocator; see the comment in onReady().
++    if (backend->primary && !backend->rendererState.allocator)
++        backend->rendererState.allocator = CGBMAllocator::create(backend->backend->reopenDRMNode(backend->gpu->fd), backend->backend);
++    const auto SWAPCHAIN_ALLOC = backend->primary && backend->rendererState.allocator ? backend->rendererState.allocator : backend->backend->primaryAllocator;
++    output->swapchain   = CSwapchain::create(SWAPCHAIN_ALLOC, primaryBackend.lock());
+     output->swapchain->reconfigure(SSwapchainOptions{.length = 0, .scanout = true, .multigpu = !!backend->primary, .scanoutOutput = output}); // mark the swapchain for scanout
+     output->needsFrame = true;
+     backend->backend->events.newOutput.emit(SP<IOutput>(output));
+@@ -3143,7 +3155,11 @@ bool Aquamarine::CDRMOutput::setCursor(SP<IBuffer> buffer, const Vector2D& hotsp
+                     return nullptr;
+                 }
+ 
+-                if (!backend->rendererState.renderer->blit(buffer, buf, primaryRenderer).success) {
++                // Cursor buffers are authored by the primary GPU's renderer. Sampling them
++                // cross-GPU may silently read zeros (VRAM unreadable by the display GPU),
++                // so use the CPU readback path for cursor blits. Cursors are small, the
++                // roundtrip cost is negligible.
++                if (!backend->rendererState.renderer->blit(buffer, buf, primaryRenderer, -1, true).success) {
+                     backend->backend->log(AQ_LOG_ERROR, "drm: Backend requires blit, but cursor blit failed");
+                     return nullptr;
+                 }
+diff --git a/src/backend/drm/Renderer.cpp b/src/backend/drm/Renderer.cpp
+index 7400702..ca81231 100644
+--- a/src/backend/drm/Renderer.cpp
++++ b/src/backend/drm/Renderer.cpp
+@@ -970,7 +970,7 @@ void CDRMRenderer::clearBuffer(IBuffer* buf) {
+     proc.eglDestroyImageKHR(egl.display, rboImage);
+ }
+ 
+-CDRMRenderer::SBlitResult CDRMRenderer::blit(SP<IBuffer> from, SP<IBuffer> to, SP<CDRMRenderer> primaryRenderer, int waitFD) {
++CDRMRenderer::SBlitResult CDRMRenderer::blit(SP<IBuffer> from, SP<IBuffer> to, SP<CDRMRenderer> primaryRenderer, int waitFD, bool forceCpuCopy) {
+     if (!from || !to) {
+         backend->log(AQ_LOG_ERROR, "EGL (blit): null source or destination buffer");
+         return {};
+@@ -1007,7 +1007,9 @@ CDRMRenderer::SBlitResult CDRMRenderer::blit(SP<IBuffer> from, SP<IBuffer> to, S
+         if ((!fromTex || !fromTex->image) && intermediateBuf.empty()) {
+             backend->log(AQ_LOG_DEBUG, "EGL (blit): No attachment in from, creating a new image");
+ 
+-            attachment = makeShared<CDRMRendererBufferInputAttachment>(self, glTex(from), std::vector<uint8_t>());
++            // forceCpuCopy: skip the source import entirely (it may import-but-read-zeros,
++            // e.g. display GPU sampling dGPU VRAM) and take the CPU readback path below.
++            attachment = makeShared<CDRMRendererBufferInputAttachment>(self, forceCpuCopy && primaryRenderer ? CGLTex{} : glTex(from), std::vector<uint8_t>());
+             from->attachments.add(attachment);
+ 
+             if (!attachment->tex->image && primaryRenderer) {
+diff --git a/src/backend/drm/Renderer.hpp b/src/backend/drm/Renderer.hpp
+index 9730629..96eadf9 100644
+--- a/src/backend/drm/Renderer.hpp
++++ b/src/backend/drm/Renderer.hpp
+@@ -111,7 +111,7 @@ namespace Aquamarine {
+         };
+ 
+         SBlitResult blit(Hyprutils::Memory::CSharedPointer<IBuffer> from, Hyprutils::Memory::CSharedPointer<IBuffer> to,
+-                         Hyprutils::Memory::CSharedPointer<CDRMRenderer> primaryRenderer, int waitFD = -1);
++                         Hyprutils::Memory::CSharedPointer<CDRMRenderer> primaryRenderer, int waitFD = -1, bool forceCpuCopy = false);
+         // can't be a SP<> because we call it from buf's ctor...
+         void clearBuffer(IBuffer* buf);
+ 

@@ -1,4 +1,9 @@
-{ config, pkgs, lib, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
 {
   imports = [
     ./components/neovim
@@ -10,7 +15,7 @@
     ./components/kitty
     ./components/mpv
     # ./components/shfm
-    ./components/musicprod
+    # ./components/musicprod
     ./components/mcsr
   ];
 
@@ -25,8 +30,9 @@
     topydo
     ffmpeg
     exiftool
-    gemini-cli
-    opencode
+    herdr.herdr
+    codex
+    antigravity-cli
     nur.repos.charmbracelet.crush
     master.claude-code
     imv
@@ -52,7 +58,7 @@
         sounddevice
       ]
     ))
-    r128gain
+    rsgain
     ranger
     restic
     ruby
@@ -77,12 +83,13 @@
     keepassxc
     kicad
     krita
-    libreoffice-fresh
+    libreoffice-stable
     master.darktable
     openscad-unstable
     pear-desktop
     pkgsRocm.blender
     prismlauncher
+    protonmail-desktop
     prusa-slicer
     rnote
     roomeqwizard
@@ -113,7 +120,6 @@
     xsel
 
     # theme stuff
-    gtk-engine-murrine
     qt5.qtwayland
   ];
 
@@ -138,11 +144,59 @@
     ssh = {
       enable = true;
       enableDefaultConfig = false;
-      settings."*" = {
-        ControlMaster = "auto";
-        ControlPath = "~/.ssh/sockets/%r@%h-%p";
-        ControlPersist = "10m";
-      };
+      settings = {
+        "*" = {
+          ControlMaster = "auto";
+          ControlPath = "~/.ssh/sockets/%r@%h-%p";
+          ControlPersist = "10m";
+        };
+      }
+      // (lib.listToAttrs (
+        map
+          (h: {
+            name = h.name;
+            value = {
+              ProxyJump = "woze@tinybox.comma.ai:2211";
+            };
+          })
+          [
+            { name = "tgw1"; }
+            { name = "tgw2"; }
+            { name = "tgw3"; }
+            { name = "ci-tinyr1"; }
+            { name = "ci-tinyr2"; }
+            { name = "ci-tinyr3"; }
+            { name = "ci-tinyg1"; }
+            { name = "ci-tinyg2"; }
+            { name = "ci-tinyh1"; }
+            { name = "ci-tinyh2"; }
+            { name = "tinyr4"; }
+            { name = "tinyr5"; }
+            { name = "tinyr6"; }
+            { name = "tinyr7"; }
+            { name = "tinyr9"; }
+            { name = "tinyg3"; }
+            { name = "tinyh3"; }
+            { name = "tinyamd1"; }
+            { name = "tinyamd2"; }
+            { name = "tinyamd3"; }
+            { name = "tinyamd4"; }
+            { name = "ci-tinyf1"; }
+            { name = "ci-tinyf2"; }
+            { name = "tinyf3"; }
+            { name = "ci-tinyc1"; }
+            { name = "ci-tinyc2"; }
+            { name = "tinyc3"; }
+            { name = "tinyc4"; }
+            { name = "ci-tinyc5"; }
+            { name = "ci-tinyc6"; }
+            { name = "tinyc7"; }
+            { name = "tinyc8"; }
+            { name = "ci-tinymac1"; }
+            { name = "ci-tinymac2"; }
+            { name = "tinymac3"; }
+          ]
+      ));
     };
 
     keychain = {
@@ -170,8 +224,8 @@
         input-overlay
         # looking-glass-obs # TODO: broken
         obs-gstreamer
-        obs-move-transition
-        obs-shaderfilter
+        # obs-move-transition # TODO: broken (obs 32.2 deprecated obs_properties_add_button, -Werror; fixed upstream but unreleased — exeldro/obs-move-transition#279)
+        # obs-shaderfilter # TODO: broken (same obs 32.2 deprecation, failing on Hydra — NixOS/nixpkgs#556310)
         obs-tuna
         # obs-vertical-canvas # TODO: broken
         obs-vkcapture
@@ -191,7 +245,6 @@
 
     nixcord = {
       enable = true;
-      discord.enable = false;
       vesktop = {
         enable = true;
         settings = {
@@ -201,6 +254,7 @@
           hardwareAcceleration = true;
           hardwareVideoAcceleration = true;
           disableMinSize = true;
+          webRTCIPHandlingPolicy = "default_public_interface_only";
         };
       };
 
@@ -239,7 +293,6 @@
           relationshipNotifier.enable = true;
           showAllMessageButtons.enable = true;
           permissionsViewer.enable = true;
-          favoriteGifSearch.enable = true;
           showConnections.enable = true;
           copyUserUrls.enable = true;
           webKeybinds.enable = true;
@@ -277,6 +330,8 @@
   stylix.targets.hyprlock.enable = false;
   stylix.targets.gnome-text-editor.enable = false;
   stylix.targets.firefox.enable = false;
+
+  home.pointerCursor.enable = true;
 
   # ensure ssh socket directory exists
   home.file.".ssh/sockets/.keep".text = "";

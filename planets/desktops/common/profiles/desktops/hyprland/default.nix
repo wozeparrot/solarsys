@@ -3,6 +3,13 @@ let
   system = pkgs.stdenv.hostPlatform.system;
   hyprDeps = inputs.hyprland.inputs;
 
+  # HACK: allocate mgpu output swapchains on the display GPU instead of the
+  # primary dGPU (whose VRAM the panel GPU cannot read -> black outputs).
+  # https://github.com/hyprwm/aquamarine/issues/220
+  aquamarinePatched = hyprDeps.aquamarine.packages.${system}.aquamarine.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./aquamarine-mgpu-swapchain-local-alloc.patch ];
+  });
+
   edge-glow = pkgs.stdenv.mkDerivation {
     pname = "hyprland-edge-glow";
     version = "0.1.0";
@@ -21,6 +28,8 @@ let
       pkgs.cairo.dev
       pkgs.pango.dev
       pkgs.libxkbcommon.dev
+      # Window.hpp transitively includes <lua.h>; hyprland.pc does not export it.
+      pkgs.lua5_5
       pkgs.wayland.dev
       pkgs.libxcb.dev
       pkgs.libxcb-wm.dev
@@ -45,29 +54,38 @@ in
 
   # home-manager config
   home-manager.users.woze = {
-    xdg.configFile."hypr/hyprland.conf" = {
+    xdg.configFile."hypr/hyprland.lua" = {
       text =
-        (builtins.readFile ./hyprland.conf)
+        (builtins.readFile ./hyprland.lua)
         + ''''
         + (
-          let
-            rgb = color: "rgb(${color})";
-            rgba = color: alpha: "rgba(${color}${alpha})";
-          in
           with config.lib.stylix.colors;
           ''
-            general {
-              col.active_border=${rgb base0D}
-              col.inactive_border=${rgb base03}
-            }
+            hl.config({
+              general = {
+                col = {
+                  active_border = "rgb(${base0D})",
+                  inactive_border = "rgb(${base03})",
+                },
+              },
+            })
 
-            exec-once = hyprctl plugin load ${edge-glow}/lib/edge-glow.so
+            hl.plugin.load("${edge-glow}/lib/edge-glow.so")
 
-            plugin:edge-glow {
-              range = 24
-              power = 2.0
-              alpha = 1.0
-            }
+            -- plugin config values are only registered once the plugin has loaded;
+            -- the first config pass loads the plugin (which triggers a config reload),
+            -- so only set them when they exist to avoid a transient unknown-key error
+            if hl.get_config("plugin.edge_glow.range") then
+              hl.config({
+                plugin = {
+                  edge_glow = {
+                    range = 24,
+                    power = 2.0,
+                    alpha = 1.0,
+                  },
+                },
+              })
+            end
           ''
         );
       onChange = ''
@@ -75,7 +93,7 @@ in
           XDG_RUNTIME_DIR=''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
           if [[ -d "/tmp/hypr" || -d "$XDG_RUNTIME_DIR/hypr" ]]; then
             for i in $(${pkgs.hyprland.hyprland}/bin/hyprctl instances -j | jq ".[].instance" -r); do
-              ${pkgs.hyprland.hyprland}/bin/hyprctl -i "$i" reload config-only
+              ${pkgs.hyprland.hyprland}/bin/hyprctl -i "$i" reload
               # ${pkgs.hyprland.hyprland}/bin/hyprctl -i "$i" hyprpaper wallpaper ,$(${pkgs.hyprland.hyprland}/bin/hyprctl -i "$i" hyprpaper listactive | head -n1 | grep -oP '/.*')
             done
           fi
@@ -282,16 +300,13 @@ in
   environment.systemPackages = with pkgs; [
     (pkgs.writeShellScriptBin "hyprland-gamemode" ''
       #!/usr/bin/env sh
-      HYPRGAMEMODE=$(hyprctl getoption animations:enabled | awk 'NR==1{print $2}')
-      if [ "$HYPRGAMEMODE" == 1 ] ; then
-          hyprctl --batch "\
-              keyword animations:enabled 0;\
-              keyword decoration:shadow:enabled 0;\
-              keyword decoration:blur:enabled 0;\
-              keyword general:gaps_in 0;\
-              keyword general:gaps_out 0;\
-              keyword general:border_size 0;\
-              keyword decoration:rounding 0"
+      ANIMATIONS=$(hyprctl getoption animations:enabled | awk 'NR==1{print $2}')
+      if [ "$ANIMATIONS" = "true" ] ; then
+          hyprctl eval 'hl.config({
+              animations = { enabled = false },
+              general    = { gaps_in = 0, gaps_out = 0, border_size = 0 },
+              decoration = { rounding = 0, shadow = { enabled = false }, blur = { enabled = false } },
+          })'
           exit
       fi
       hyprctl reload
@@ -306,7 +321,7 @@ in
         pkill -SIGUSR1 waybar
       fi
 
-      hyprctl keyword workspace w[tv1], gapsout:0,rounding:0
+      hyprctl eval 'hl.workspace_rule({ workspace = "w[tv1]", gaps_out = 0, no_rounding = true })'
     '')
     (pkgs.writeShellScriptBin "hyprland-bar-show" ''
       #!/usr/bin/env bash
@@ -318,7 +333,7 @@ in
         pkill -SIGUSR1 waybar
       fi
 
-      hyprctl keyword workspace w[tv1], gapsout:16,rounding:16
+      hyprctl eval 'hl.workspace_rule({ workspace = "w[tv1]", gaps_out = 16, no_rounding = false })'
     '')
     hyprshutdown
   ];
@@ -326,7 +341,7 @@ in
   programs.hyprland = {
     enable = true;
     withUWSM = true;
-    package = pkgs.hyprland.hyprland;
+    package = pkgs.hyprland.hyprland.override { aquamarine = aquamarinePatched; };
     portalPackage = pkgs.hyprland.xdg-desktop-portal-hyprland;
   };
 }

@@ -3,7 +3,7 @@
     "Thermotrex Corporation TL140VDXP10"
   ],
   "commands": [
-    "hyprctl keyword monitor desc:Thermotrex Corporation TL140VDXP10,1920x1200@144,0x0,1",
+    "hyprctl eval \"hl.monitor({ output = [[desc:Thermotrex Corporation TL140VDXP10]], mode = [[1920x1200@144]], position = [[0x0]], scale = 1 })\"",
     "hyprctl hyprpaper wallpaper ,~/projects/solarsys/planets/desktops/common/misc/wallpaper.png"
   ]
 }

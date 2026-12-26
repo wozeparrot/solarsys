@@ -29,8 +29,6 @@
     extra-platforms = aarch64-linux i686-linux
   '';
 
-  boot.initrd.systemd.enable = true;
-
   home-manager.useUserPackages = true;
   home-manager.useGlobalPkgs = true;
 
@@ -61,6 +59,7 @@
       dbus
       dbus-glib
       e2fsprogs
+      elfutils
       expat
       ffmpeg
       flac
@@ -71,29 +70,26 @@
       gdk-pixbuf
       glew_1_10
       glib
-      gnome2.GConf
       gsettings-desktop-schemas
-      gtk2
       gtk3
       icu
       libGL
-      libappindicator-gtk2
+      libappindicator
       libcaca
       libcanberra
       libcap
-      libdbusmenu-gtk2
+      libdbusmenu-gtk3
       libdrm
       libelf
       libgbm
       libgcrypt
       libidn
-      libindicator-gtk2
+      libindicator
       libjpeg
       libmikmod
       libnotify
       libogg
       libpng
-      libpng12
       librsvg
       libsamplerate
       libsodium
@@ -119,6 +115,7 @@
       pixman
       speex
       stdenv.cc.cc
+      stdenv.cc.cc.lib
       systemd
       tbb
       util-linux

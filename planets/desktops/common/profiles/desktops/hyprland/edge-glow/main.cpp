@@ -5,10 +5,17 @@
 #include <hyprland/src/desktop/state/FocusState.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/event/EventBus.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/config/values/types/IntValue.hpp>
+#include <hyprland/src/config/values/types/FloatValue.hpp>
 
 #include "EdgeGlow.hpp"
 
 HANDLE PHANDLE = nullptr;
+// live config values (registered in PLUGIN_INIT, kept in sync by hyprland)
+SP<Config::Values::CIntValue>   g_pRangeValue;
+SP<Config::Values::CFloatValue> g_pPowerValue;
+SP<Config::Values::CFloatValue> g_pAlphaValue;
 
 static CHyprSignalListener g_windowOpenListener;
 
@@ -27,18 +34,22 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         throw std::runtime_error("[edge-glow] version mismatch");
     }
 
-    HyprlandAPI::addConfigValue(PHANDLE, "plugin:edge-glow:range", Hyprlang::INT{24});
-    HyprlandAPI::addConfigValue(PHANDLE, "plugin:edge-glow:power", Hyprlang::FLOAT{2.0});
-    HyprlandAPI::addConfigValue(PHANDLE, "plugin:edge-glow:alpha", Hyprlang::FLOAT{0.8});
+    g_pRangeValue = makeShared<Config::Values::CIntValue>("plugin:edge-glow:range", "edge glow range in pixels", 24);
+    g_pPowerValue = makeShared<Config::Values::CFloatValue>("plugin:edge-glow:power", "edge glow falloff power", 2.0);
+    g_pAlphaValue = makeShared<Config::Values::CFloatValue>("plugin:edge-glow:alpha", "edge glow alpha", 0.8);
+
+    HyprlandAPI::addConfigValueV2(PHANDLE, g_pRangeValue);
+    HyprlandAPI::addConfigValueV2(PHANDLE, g_pPowerValue);
+    HyprlandAPI::addConfigValueV2(PHANDLE, g_pAlphaValue);
 
     g_windowOpenListener = Event::bus()->m_events.window.open.listen([](PHLWINDOW pWindow) {
-        HyprlandAPI::addWindowDecoration(PHANDLE, pWindow, makeUnique<CEdgeGlow>(pWindow));
+        HyprlandAPI::addWindowDecoration(PHANDLE, pWindow, makeShared<CEdgeGlow>(pWindow));
     });
 
     for (auto& w : Desktop::windowState()->windows()) {
-        if (!w->m_isMapped)
+        if (!Desktop::View::validMapped(w))
             continue;
-        HyprlandAPI::addWindowDecoration(PHANDLE, w, makeUnique<CEdgeGlow>(w));
+        HyprlandAPI::addWindowDecoration(PHANDLE, w, makeShared<CEdgeGlow>(w));
     }
 
     HyprlandAPI::addNotification(PHANDLE, "[edge-glow] loaded OK!",
@@ -49,5 +60,5 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
 APICALL EXPORT void PLUGIN_EXIT() {
     g_windowOpenListener.reset();
-    Log::logger->log(Log::INFO, "[edge-glow] Plugin unloaded");
+    Log::logger()->log(Log::INFO, "[edge-glow] Plugin unloaded");
 }

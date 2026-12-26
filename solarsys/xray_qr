@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -eo pipefail
+IFS=$'\n\t'
+
+# usage: qr <proxy-name>
+# generates a vless share link and QR code for a proxy moon
+
+if [[ -z "$1" ]]; then
+    echo "Usage: $0 <proxy-name>" >&2
+    exit 1
+fi
+
+name="$1"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "$script_dir/.." && pwd)"
+
+# read client uuid
+uuid_file="$repo_root/satellites/common/xray-client-uuid"
+if [[ ! -f "$uuid_file" ]]; then
+    echo "error: client uuid file not found: $uuid_file" >&2
+    exit 1
+fi
+uuid="$(cat "$uuid_file")"
+
+# read short id
+short_id_file="$repo_root/satellites/common/xray-short-id"
+if [[ ! -f "$short_id_file" ]]; then
+    echo "error: short id file not found: $short_id_file" >&2
+    exit 1
+fi
+short_id="$(cat "$short_id_file")"
+
+# read private key and derive public key
+priv_key_file="$repo_root/satellites/proxies/$name/xray-private-key"
+if [[ ! -f "$priv_key_file" ]]; then
+    echo "error: private key file not found: $priv_key_file" >&2
+    exit 1
+fi
+private_key="$(cat "$priv_key_file")"
+
+public_key="$(nix run nixpkgs#xray -- x25519 -i "$private_key" 2>/dev/null | grep -oP 'Password \(PublicKey\): \K.*')"
+
+if [[ -z "$public_key" ]]; then
+    echo "error: failed to derive public key from private key" >&2
+    exit 1
+fi
+
+# get host and sni from flake
+host="$(nix --extra-experimental-features "nix-command flakes" eval \
+    --raw \
+    ".#planets.proxies.moons.\"$name\".trajectory.host" 2>/dev/null)" \
+    || true
+
+if [[ -z "$host" ]]; then
+    echo "error: proxy '$name' not found in flake" >&2
+    exit 1
+fi
+
+sni="$(nix --extra-experimental-features "nix-command flakes" eval \
+    --raw \
+    ".#nixosConfigurations.proxies-$name.config.ss.xray-relay.realityServerNames" \
+    --apply 'x: builtins.head x' 2>/dev/null)" \
+    || sni="www.utoronto.ca"
+
+# build share link
+share_link="vless://${uuid}@${host}:443?encryption=none&security=reality&type=xhttp&path=%2Fsolarsys&sni=${sni}&fp=chrome&pbk=${public_key}&sid=${short_id}#${name}"
+
+echo "$share_link"
+echo
+nix run nixpkgs#qrencode -- -t ANSIUTF8 -s 2 -m 2 "$share_link"

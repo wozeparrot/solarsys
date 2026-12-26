@@ -19,14 +19,14 @@
     type = "client";
     address = "10.11.235.89";
     pubkey = "tvvEaxoT+9dTUlASlkqjg8NdzR40kjb4g5+j0pK310A=";
-    endpoint = [ ];
+    endpoints = [ ];
   }
   {
     hostname = "slate";
     type = "client";
     address = "10.11.235.70";
     pubkey = "af2tkFemuhRhk+bJn1nShipZcVyDpAMuLCBgNpqCwiM=";
-    endpoint = [ ];
+    endpoints = [ ];
   }
 
   # servers
@@ -36,7 +36,7 @@
     address = "10.11.235.1";
     pubkey = "fltl6C6cBkjycoUTmMUF0KrB+2gwa0r/0Qn3UCmfzig=";
     endpoints = [
-      "192.168.8.233"
+      "192.168.8.233:5553"
       "solarsys.cloud:5553"
     ];
   }
@@ -92,4 +92,27 @@
   #   pubkey = "EYBKX22REQWG5VmC9VeXhiwvH6Gr2FTQ35m4TDQ9Fh0=";
   #   endpoints = [ ];
   # }
+
+  # proxies
+  {
+    hostname = "proxy-do-sgp";
+    type = "server";
+    address = "10.11.235.50";
+    pubkey = "skTNOqagfb79xVHlXvkHBEe4sSNNwqd4HlxCabSZCQo=";
+    endpoints = [ ];
+  }
+  {
+    hostname = "proxy-ovh-sgp";
+    type = "server";
+    address = "10.11.235.51";
+    pubkey = "JmQ7XFHYuUMHkg5OkjLmreXEoz/scLDRgDYlK+HBTA4=";
+    endpoints = [ ];
+  }
+  {
+    hostname = "proxy-tinymod";
+    type = "server";
+    address = "10.11.235.52";
+    pubkey = "uXH0L3GXpTRpj8tpKWUDo4QOXD0eJVdPVC5Pl90+ExU=";
+    endpoints = [ ];
+  }
 ]

@@ -30,7 +30,7 @@ function deploy {
         if buildpath="$(build_moon_output "$planet" "$moon" "config.system.build.toplevel")"; then
             echo "[solarsys] Press enter to continue..."
             read -r
-            sudo bash <<EOF
+            run0 bash <<EOF
 nix-env -p /nix/var/nix/profiles/system --set "$buildpath"
 "$buildpath"/bin/switch-to-configuration switch
 EOF

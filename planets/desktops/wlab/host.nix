@@ -55,7 +55,7 @@
     enable = true;
     startWhenNeeded = true;
     settings = {
-      PermitRootLogin = false;
+      PermitRootLogin = "no";
       PasswordAuthentication = false;
     };
   };

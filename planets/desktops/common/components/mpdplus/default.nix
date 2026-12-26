@@ -97,6 +97,6 @@
     };
   };
 
-  # cavalier
-  home.packages = with pkgs; [ cavalier ];
+  # cavasik
+  home.packages = with pkgs; [ cavasik ];
 }

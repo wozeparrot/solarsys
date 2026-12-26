@@ -320,8 +320,45 @@
 
           "custom/media" = {
             format = "{}";
-            exec = ''
-              ${pkgs.zscroll}/bin/zscroll -p " === " -l 50 -b "  Stopped" -d 0.2 -u t "${pkgs.mpc}/bin/mpc current" -M "${pkgs.mpc}/bin/mpc status" -m "playing" "-s1 -b '  '" -m "paused" "-s0 -b '  '"
+            # zscroll replacement (zscroll was removed from nixpkgs): long-running
+            # scroller that streams lines to waybar, matching the old zscroll flags
+            exec = pkgs.writeShellScript "waybar-media" ''
+              mpc="${pkgs.mpc}/bin/mpc"
+              len=50
+              pad=" === "
+              delay=0.2
+
+              offset=0
+              prev_title=""
+              while :; do
+                status=$("$mpc" status 2>/dev/null)
+                title=$("$mpc" current 2>/dev/null)
+
+                # reset scroll when the track changes
+                if [[ $title != "$prev_title" ]]; then
+                  prev_title=$title
+                  offset=0
+                fi
+
+                if [[ $status == *"[playing]"* ]]; then
+                  if (( ''${#title} > len )); then
+                    scroll=$title$pad
+                    doubled=$scroll$scroll
+                    idx=$(( offset % ''${#scroll} ))
+                    printf '\uf04b  %s\n' "''${doubled:idx:len}"
+                    offset=$(( offset + 1 ))
+                  else
+                    printf '\uf04b  %s\n' "$title"
+                  fi
+                  sleep "$delay"
+                elif [[ $status == *"[paused]"* ]]; then
+                  printf '\uf04c  %s\n' "''${title:0:len}"
+                  sleep 1
+                else
+                  printf '\uf001  Stopped\n'
+                  sleep 1
+                fi
+              done
             '';
             escape = true;
             on-click = "${pkgs.mpc}/bin/mpc toggle";

@@ -5,11 +5,11 @@
     "XEN Pen Display16 LPH1612-A"
   ],
   "commands": [
-    "hyprctl keyword monitor desc:Thermotrex Corporation TL140VDXP10,1920x1200@144,0x0,1",
-    "hyprctl keyword monitor desc:LG Electronics LG ULTRAGEAR 406NTQD74260,2560x1440@165,1920x0,1",
-    "hyprctl keyword monitor desc:XEN Pen Display16 LPH1612-A,3840x2160@60,1920x1440,1,bitdepth,8",
+    "hyprctl eval \"hl.monitor({ output = [[desc:Thermotrex Corporation TL140VDXP10]], mode = [[1920x1200@144]], position = [[0x0]], scale = 1 })\"",
+    "hyprctl eval \"hl.monitor({ output = [[desc:LG Electronics LG ULTRAGEAR 406NTQD74260]], mode = [[2560x1440@165]], position = [[1920x0]], scale = 1 })\"",
+    "hyprctl eval \"hl.monitor({ output = [[desc:XEN Pen Display16 LPH1612-A]], mode = [[3840x2160@60]], position = [[1920x1440]], scale = 1, bitdepth = 8 })\"",
     "hyprctl hyprpaper wallpaper ,~/projects/solarsys/planets/desktops/common/misc/wallpaper.png",
     "hyprctl hyprpaper wallpaper DP-3,~/projects/solarsys/planets/desktops/common/misc/black.png",
-    "hyprctl -r -- keyword device[hanvon-ugee-xencelabs-pen-display-16]:output DP-3"
+    "hyprctl eval \"hl.device({ name = [[hanvon-ugee-xencelabs-pen-display-16]], output = [[DP-3]] })\""
   ]
 }

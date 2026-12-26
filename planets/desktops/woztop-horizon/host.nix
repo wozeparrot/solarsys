@@ -104,6 +104,8 @@
 
     droidcam
 
+    android-tools
+
     ss.xencelabs
   ];
 
@@ -114,7 +116,7 @@
   };
   programs.gamemode.enable = true;
   programs.corectrl.enable = true;
-  programs.adb.enable = true;
+  # adb uaccess handled by systemd 258
   programs.steam.enable = true;
 
   systemd.tmpfiles.rules = [ "f /dev/shm/looking-glass 0660 woze kvm -" ];

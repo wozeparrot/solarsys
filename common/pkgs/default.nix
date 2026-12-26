@@ -38,6 +38,9 @@ self: super: {
 
     reaper-js_reascriptapi-extension = self.callPackage ./reaper-js_reascriptapi-extension { };
     reaper-reaimgui-extension = self.callPackage ./reaper-reaimgui-extension { };
+    packetveil = self.callPackage ./packetveil { };
+
+    ensky = self.callPackage ./ensky { };
   };
 
   # yt-dlp = self.python3Packages.callPackage ./yt-dlp { };

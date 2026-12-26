@@ -7,30 +7,47 @@
 }:
 let
   customKernel = pkgs.nix-cachyos-kernel.linux-cachyos-latest.override {
-    lto = "thin";
+    # TODO: re-enable thin LTO once the lld resolve_btfids bug is fixed upstream
+    # https://github.com/NixOS/nixpkgs/issues/571232
+    lto = "none";
     processorOpt = "zen4";
     bbr3 = true;
   };
   helpers = pkgs.callPackage "${inputs.nix-cachyos-kernel}/helpers.nix" {};
-  customKernelPackages = (helpers.kernelModuleLLVMOverride (pkgs.linuxKernel.packagesFor customKernel)).extend (self: super: {
-    ryzen-smu = super.ryzen-smu.overrideAttrs (old: {
-      makeFlags = (old.makeFlags or []) ++ helpers.ltoMakeflags;
-      postPatch = (old.postPatch or "") + ''
-        substituteInPlace userspace/Makefile --replace-fail "gcc" "cc"
-      '';
-      postBuild = (old.postBuild or "") + ''
-        make -C userspace
-      '';
-      installPhase = let
-        modDirVersion = super.kernel.modDirVersion;
-      in ''
-        runHook preInstall
-        install ryzen_smu.ko -Dm444 -t $out/lib/modules/${modDirVersion}/kernel/drivers/ryzen_smu
-        install userspace/monitor_cpu -Dm755 -t $out/bin
-        runHook postInstall
-      '';
+
+  # ryzen-smu (upstream and our previous override alike) installs its module by
+  # hand, which breaks aggregateModules on nixpkgs >= 6bd7526: it expects a
+  # kmodigest .ko.cer next to every external module (NixOS/nixpkgs#575192).
+  # Install through kbuild's modules_install so the certificate is generated
+  # (and the module is compressed like in-tree ones), and build the userspace
+  # tool ourselves.
+  fixRyzenSmu = kernelPackages:
+    kernelPackages.extend (self: super: {
+      ryzen-smu = super.ryzen-smu.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + ''
+          substituteInPlace userspace/Makefile --replace-fail "gcc" "cc"
+        '';
+        postBuild = (old.postBuild or "") + ''
+          make -C userspace
+        '';
+        makeFlags = (old.makeFlags or [ ]) ++ self.kernelModuleMakeFlags ++ [
+          "INSTALL_MOD_PATH=${placeholder "out"}"
+          "INSTALL_MOD_DIR=kernel/drivers/ryzen_smu"
+          "DEPMOD=true"
+        ];
+        installPhase = null;
+        installTargets = [ "modules_install" ];
+        installFlags = [
+          "-C"
+          "${super.kernel.dev}/lib/modules/${super.kernel.modDirVersion}/build"
+          "M=$(PWD)"
+        ];
+        postInstall = (old.postInstall or "") + ''
+          install userspace/monitor_cpu -Dm755 -t $out/bin
+        '';
+      });
     });
-  });
+  customKernelPackages = fixRyzenSmu (helpers.kernelModuleLLVMOverride (pkgs.linuxKernel.packagesFor customKernel));
 in
 {
   networking.hostName = "white-dwarf";
@@ -60,6 +77,10 @@ in
     "psi=1"
     "amd_iommu=off"
   ];
+  boot.extraModprobeConfig = ''
+    options ttm pages_limit=31457280
+    options ttm page_pool_size=15728640
+  '';
 
   specialisation = {
     amdgpu-od.configuration = {
@@ -67,7 +88,7 @@ in
     };
 
     latest.configuration = {
-      boot.kernelPackages = pkgs.linuxPackages_latest;
+      boot.kernelPackages = fixRyzenSmu pkgs.linuxPackages_latest;
       #   boot.kernelPatches = [
       #     {
       #       patch = ./patches/kernel/revert-gtt.patch;
@@ -116,6 +137,16 @@ in
     allowedUDPPorts = [ 6504 ];
     allowedTCPPorts = [ 6504 ];
   };
+
+  # ssh only over orion network
+  services.openssh = {
+    enable = true;
+    startWhenNeeded = true;
+    openFirewall = false;
+  };
+  networking.firewall.interfaces.orion-away.allowedTCPPorts = [ 22 ];
+  networking.firewall.interfaces.orion-home.allowedTCPPorts = [ 22 ];
+
   networking.wireless.iwd.settings = {
     General = {
       ControlPortOverNL80211 = false;
@@ -139,7 +170,7 @@ in
 
     droidcam
 
-    ss.xencelabs
+    # ss.xencelabs
 
     android-tools
   ];
@@ -182,6 +213,11 @@ in
     # i2c devices
     SUBSYSTEM=="i2c-dev", GROUP="i2c", MODE="0660"
 
+    # stable gpu symlinks for hyprland's AQ_DRM_DEVICES (aquamarine splits the list on ':',
+    # so /dev/dri/by-path names - which contain ':' - cannot be used)
+    ACTION=="add|change", SUBSYSTEM=="drm", KERNEL=="card[0-9]", ATTRS{vendor}=="0x1002", ATTRS{device}=="0x7550", SYMLINK+="dri/egpu"
+    ACTION=="add|change", SUBSYSTEM=="drm", KERNEL=="card[0-9]", ATTRS{vendor}=="0x1002", ATTRS{device}=="0x1586", SYMLINK+="dri/igpu"
+
     # comma panda
     SUBSYSTEM=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="df11", MODE="0666"
     SUBSYSTEM=="usb", ATTRS{idVendor}=="3801", ATTRS{idProduct}=="ddcc", MODE="0666"
@@ -212,11 +248,14 @@ in
 
     # test
     SUBSYSTEM=="usb", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001", MODE="0666", TAG+="uaccess"
+
+    # niemb
+    SUBSYSTEM=="block", ATTRS{idVendor}=="0525", ATTRS{idProduct}=="a4a5", ATTRS{serial}=="NIEMB-SD-*", ENV{UDISKS_IGNORE}="1", MODE="0666", TAG+="uaccess"
   '';
   services.udev.packages = with pkgs; [
     openocd
     platformio-core
-    ss.xencelabs
+    # ss.xencelabs
   ];
 
   services.fwupd.enable = true;

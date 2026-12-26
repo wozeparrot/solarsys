@@ -2,8 +2,11 @@
 
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/Compositor.hpp>
-#include <hyprland/src/desktop/view/Window.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowMetadata.hpp>
+#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/desktop/state/FocusState.hpp>
+#include <hyprland/src/output/Damage.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/Shader.hpp>
@@ -21,10 +24,12 @@ extern HANDLE PHANDLE;
 
 // ── CGlowPassElement::draw — called by the render pass during execution ──────
 
-std::vector<UP<IPassElement>> CGlowPassElement::draw() {
+std::vector<UP<IPassElement>> CGlowPassElement::draw(Render::CRenderContext& ctx) {
     m_data.deco->render(
-        g_pHyprRenderer->m_renderData.pMonitor.lock(),
-        m_data.a);
+        ctx,
+        m_data.monitor,
+        m_data.a,
+        m_data.presentation);
     return {};
 }
 
@@ -142,11 +147,11 @@ static SP<ITexture> getWindowTexture(PHLWINDOW window) {
 
     if (!best) {
         static std::set<std::string> s_seenNoTex;
-        if (!s_seenNoTex.contains(window->m_class)) {
-            s_seenNoTex.insert(window->m_class);
+        if (!s_seenNoTex.contains(window->metadata().appID())) {
+            s_seenNoTex.insert(window->metadata().appID());
             HyprlandAPI::addNotification(PHANDLE,
                 std::format("[edge-glow] no texture: surfs={} withTex={} class={}",
-                    surfCount, texCount, window->m_class),
+                    surfCount, texCount, window->metadata().appID()),
                 CHyprColor{1.0, 0.5, 0.0, 1.0}, 5000);
         }
     }
@@ -180,19 +185,19 @@ void CEdgeGlow::updateWindow(PHLWINDOW pWindow) {
 
 void CEdgeGlow::damageEntire() {
     const auto PWINDOW = m_pWindow.lock();
-    if (!PWINDOW || !PWINDOW->m_isMapped)
+    if (!PWINDOW || !PWINDOW->mapped())
         return;
 
-    const int range = std::any_cast<Hyprlang::INT>(HyprlandAPI::getConfigValue(PHANDLE, "plugin:edge-glow:range")->getValue());
+    const int range = g_pRangeValue->value();
 
-    auto pos = PWINDOW->m_realPosition->value();
-    auto siz = PWINDOW->m_realSize->value();
+    auto pos = PWINDOW->positionAnimation()->value();
+    auto siz = PWINDOW->sizeAnimation()->value();
     CBox dmg = {pos.x - range, pos.y - range,
                 siz.x + 2 * range, siz.y + 2 * range};
-    g_pHyprRenderer->damageBox(dmg);
+    Monitor::Damage::box(dmg);
 
     if (m_lastDamageBox.w > 0 && m_lastDamageBox.h > 0)
-        g_pHyprRenderer->damageBox(m_lastDamageBox);
+        Monitor::Damage::box(m_lastDamageBox);
 
     m_lastDamageBox = dmg;
 }
@@ -206,12 +211,12 @@ uint64_t CEdgeGlow::getDecorationFlags() {
 }
 
 // draw() enqueues a pass element — rendered via CGlowPassElement::draw()
-void CEdgeGlow::draw(PHLMONITOR pMonitor, float const& a) {
+void CEdgeGlow::draw(Render::CRenderContext& ctx, PHLMONITOR pMonitor, float const& a, const Render::SWindowRenderPresentation& presentation) {
     const auto PWINDOW = m_pWindow.lock();
-    if (!PWINDOW || !PWINDOW->m_isMapped)
+    if (!PWINDOW || !PWINDOW->mapped())
         return;
 
-    auto fs = Desktop::focusState();
+    const auto& fs = Desktop::focusState();
     if (!fs || PWINDOW != fs->window()) {
         // Focus moved away — damage glow area once to clear the old glow
         if (m_wasGlowing) {
@@ -225,10 +230,10 @@ void CEdgeGlow::draw(PHLMONITOR pMonitor, float const& a) {
 
     {
         static std::set<std::string> s_seenDraw;
-        if (!s_seenDraw.contains(PWINDOW->m_class)) {
-            s_seenDraw.insert(PWINDOW->m_class);
+        if (!s_seenDraw.contains(PWINDOW->metadata().appID())) {
+            s_seenDraw.insert(PWINDOW->metadata().appID());
             HyprlandAPI::addNotification(PHANDLE,
-                std::format("[edge-glow] draw() focused class={}", PWINDOW->m_class),
+                std::format("[edge-glow] draw() focused class={}", PWINDOW->metadata().appID()),
                 CHyprColor{0.2, 0.6, 1.0, 1.0}, 3000);
         }
     }
@@ -238,39 +243,41 @@ void CEdgeGlow::draw(PHLMONITOR pMonitor, float const& a) {
         return;
 
     CGlowPassElement::SGlowData data;
-    data.deco = this;
-    data.a    = a;
-    g_pHyprRenderer->m_renderPass.add(makeUnique<CGlowPassElement>(data));
+    data.deco         = this;
+    data.monitor      = pMonitor;
+    data.a            = a;
+    data.presentation = presentation;
+    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CGlowPassElement>(data));
 }
 
 // render() does the actual GL work — called from CGlowPassElement::draw()
-void CEdgeGlow::render(PHLMONITOR pMonitor, float const& a) {
+void CEdgeGlow::render(Render::CRenderContext& ctx, PHLMONITOR pMonitor, float const& a, const Render::SWindowRenderPresentation& presentation) {
     const auto PWINDOW = m_pWindow.lock();
     if (!PWINDOW || !pMonitor)
         return;
 
-    const int   range     = std::any_cast<Hyprlang::INT>(HyprlandAPI::getConfigValue(PHANDLE, "plugin:edge-glow:range")->getValue());
-    const float power     = std::any_cast<Hyprlang::FLOAT>(HyprlandAPI::getConfigValue(PHANDLE, "plugin:edge-glow:power")->getValue());
-    const float glowAlpha = std::any_cast<Hyprlang::FLOAT>(HyprlandAPI::getConfigValue(PHANDLE, "plugin:edge-glow:alpha")->getValue());
+    const int   range     = g_pRangeValue->value();
+    const float power     = g_pPowerValue->value();
+    const float glowAlpha = g_pAlphaValue->value();
 
-    CBox windowBox = {PWINDOW->m_realPosition->value().x, PWINDOW->m_realPosition->value().y,
-                      PWINDOW->m_realSize->value().x, PWINDOW->m_realSize->value().y};
+    CBox windowBox = {PWINDOW->positionAnimation()->value().x, PWINDOW->positionAnimation()->value().y,
+                      PWINDOW->sizeAnimation()->value().x, PWINDOW->sizeAnimation()->value().y};
 
-    const auto PWORKSPACE      = PWINDOW->m_workspace;
-    const auto WORKSPACEOFFSET = PWORKSPACE && !PWINDOW->m_pinned ? PWORKSPACE->m_renderOffset->value() : Vector2D();
+    // presentation snapshot owned by the draw data — safe to read at pass time
+    const auto WORKSPACEOFFSET = presentation.workspaceOffset;
 
     float scaledRange = range * pMonitor->m_scale;
 
     CBox glowBox = windowBox;
     glowBox.translate(-pMonitor->m_position + WORKSPACEOFFSET);
-    glowBox.translate(PWINDOW->m_floatingOffset);
+    glowBox.translate(presentation.floatingOffset);
     glowBox.scale(pMonitor->m_scale).round();
     glowBox.x -= std::round(scaledRange);
     glowBox.y -= std::round(scaledRange);
     glowBox.w += 2 * std::round(scaledRange);
     glowBox.h += 2 * std::round(scaledRange);
 
-    g_pHyprRenderer->m_renderData.renderModif.applyToBox(glowBox);
+    ctx.m_data.renderModif.applyToBox(glowBox);
 
     if (glowBox.w < 1 || glowBox.h < 1)
         return;
@@ -295,9 +302,9 @@ void CEdgeGlow::render(PHLMONITOR pMonitor, float const& a) {
     GLint locRounding  = isExternal ? g_locRoundingExt   : g_locRounding;
     GLint locAlpha     = isExternal ? g_locAlphaExt      : g_locAlpha;
 
-    Mat3x3 glMatrix = g_pHyprRenderer->projectBoxToTarget(glowBox);
+    Mat3x3 glMatrix = Render::renderer()->projectBoxToTarget(ctx, glowBox);
 
-    float roundingPx = PWINDOW->rounding() * pMonitor->m_scale;
+    float roundingPx = PWINDOW->presentation().rounding().max() * pMonitor->m_scale;
     float roundedRange = std::round(scaledRange);
     float overlap = 2.0f;
     float winL = roundedRange + overlap;
@@ -326,7 +333,7 @@ void CEdgeGlow::render(PHLMONITOR pMonitor, float const& a) {
     glUniform1f(locRounding, roundingPx);
     glUniform1f(locAlpha, glowAlpha * a);
 
-    g_pHyprRenderer->blend(true);
+    Render::renderer()->blend(true);
 
     glBindVertexArray(g_vao);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

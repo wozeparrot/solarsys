@@ -25,7 +25,7 @@ in
         config.services.prometheus.exporters.node.port
         config.services.prometheus.exporters.wireguard.port
         config.services.prometheus.exporters.smartctl.port
-        config.services.promtail.configuration.server.http_listen_port
+        9030
       ];
 
       services.prometheus.exporters = {
@@ -47,67 +47,51 @@ in
         };
       };
 
-      services.promtail = {
+      services.alloy = {
         enable = true;
-        configuration = {
-          server = {
-            http_listen_address = listenAddress;
-            http_listen_port = 9030;
-            grpc_listen_address = listenAddress;
-            grpc_listen_port = 19030;
-          };
-          clients = [ { url = "http://10.11.235.1:3100/loki/api/v1/push"; } ];
-          scrape_configs =
-            [
-              {
-                job_name = "journal";
-                journal = {
-                  max_age = "12h";
-                  labels = {
-                    job = "systemd-journal";
-                    host = config.networking.hostName;
-                    container = "host";
-                  };
-                };
-                relabel_configs = [
-                  {
-                    source_labels = [ "__journal__systemd_unit" ];
-                    target_label = "unit";
-                  }
-                ];
-              }
-            ]
-            ++ lib.attrsets.foldlAttrs (
-              acc: name: value:
-              acc
-              ++ [
-                {
-                  job_name = "journal-${name}";
-                  journal = {
-                    max_age = "12h";
-                    labels = {
-                      job = "systemd-journal";
-                      host = config.networking.hostName;
-                      container = name;
-                    };
-                    path = "/run/linked-container-journald/${name}/";
-                  };
-                  relabel_configs = [
-                    {
-                      source_labels = [ "__journal__systemd_unit" ];
-                      target_label = "unit";
-                    }
-                  ];
-                }
-              ]
-            ) [ ] config.containers;
-        };
+        extraFlags = [
+          "--server.http.listen-addr=${listenAddress}:9030"
+          "--disable-reporting"
+        ];
       };
 
-      # this is a hack to get the journals inside of containers readable by promtail
+      environment.etc."alloy/config.alloy".text = ''
+        discovery.relabel "journal" {
+          targets = []
+          rule {
+            source_labels = ["__journal__systemd_unit"]
+            target_label  = "unit"
+          }
+        }
+
+        loki.write "loki" {
+          endpoint {
+            url = "http://10.11.235.1:3100/loki/api/v1/push"
+          }
+        }
+
+        loki.source.journal "host" {
+          max_age       = "12h"
+          relabel_rules = discovery.relabel.journal.rules
+          labels        = {job = "systemd-journal", host = "${config.networking.hostName}", container = "host"}
+          forward_to    = [loki.write.loki.receiver]
+        }
+
+        ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: _: ''
+          loki.source.journal "container_${lib.replaceStrings [ "-" ] [ "_" ] name}" {
+            max_age       = "12h"
+            path          = "/run/linked-container-journald/${name}/"
+            relabel_rules = discovery.relabel.journal.rules
+            labels        = {job = "systemd-journal", host = "${config.networking.hostName}", container = "${name}"}
+            forward_to    = [loki.write.loki.receiver]
+          }
+        '') config.containers)}
+      '';
+
+      # this is a hack to get the journals inside of containers readable by alloy
       systemd.services =
         {
-          promtail.after = lib.attrsets.foldlAttrs (
+          alloy.after = lib.attrsets.foldlAttrs (
             acc: name: value:
             acc ++ [ "link-journald-${name}.service" ]
           ) [ ] config.containers;

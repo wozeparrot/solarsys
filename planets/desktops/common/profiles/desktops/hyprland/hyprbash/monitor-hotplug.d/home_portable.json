@@ -5,9 +5,9 @@
     "BOE J560T09"
   ],
   "commands": [
-    "hyprctl keyword monitor desc:Thermotrex Corporation TL140VDXP10,1920x1200@144,0x0,1",
-    "hyprctl keyword monitor desc:LG Electronics LG ULTRAGEAR 406NTQD74260,2560x1440@165,1920x0,1",
-    "hyprctl keyword monitor desc:BOE J560T09,2560x1600@120,1920x1440,1",
+    "hyprctl eval \"hl.monitor({ output = [[desc:Thermotrex Corporation TL140VDXP10]], mode = [[1920x1200@144]], position = [[0x0]], scale = 1 })\"",
+    "hyprctl eval \"hl.monitor({ output = [[desc:LG Electronics LG ULTRAGEAR 406NTQD74260]], mode = [[2560x1440@165]], position = [[1920x0]], scale = 1 })\"",
+    "hyprctl eval \"hl.monitor({ output = [[desc:BOE J560T09]], mode = [[2560x1600@120]], position = [[1920x1440]], scale = 1 })\"",
     "hyprctl hyprpaper wallpaper ,~/projects/solarsys/planets/desktops/common/misc/wallpaper.png"
   ]
 }

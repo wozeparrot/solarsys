@@ -2,6 +2,14 @@
 
 #include <hyprland/src/render/decorations/IHyprWindowDecoration.hpp>
 #include <hyprland/src/render/pass/PassElement.hpp>
+#include <hyprland/src/render/WindowRenderPresentation.hpp>
+#include <hyprland/src/config/values/types/IntValue.hpp>
+#include <hyprland/src/config/values/types/FloatValue.hpp>
+
+// defined in main.cpp; live config values kept in sync by hyprland
+extern SP<Config::Values::CIntValue>   g_pRangeValue;
+extern SP<Config::Values::CFloatValue> g_pPowerValue;
+extern SP<Config::Values::CFloatValue> g_pAlphaValue;
 
 class CEdgeGlow : public IHyprWindowDecoration {
   public:
@@ -10,14 +18,14 @@ class CEdgeGlow : public IHyprWindowDecoration {
 
     SDecorationPositioningInfo              getPositioningInfo() override;
     void                                    onPositioningReply(const SDecorationPositioningReply& data) override;
-    void                                    draw(PHLMONITOR, float const& a) override;
+    void                                    draw(Render::CRenderContext& ctx, PHLMONITOR, float const& a, const Render::SWindowRenderPresentation& presentation) override;
     eDecorationType                         getDecorationType() override;
     void                                    updateWindow(PHLWINDOW) override;
     void                                    damageEntire() override;
     eDecorationLayer                        getDecorationLayer() override;
     uint64_t                                getDecorationFlags() override;
 
-    void                                    render(PHLMONITOR, float const& a);
+    void                                    render(Render::CRenderContext& ctx, PHLMONITOR, float const& a, const Render::SWindowRenderPresentation& presentation);
 
   private:
     PHLWINDOWREF                            m_pWindow;
@@ -29,17 +37,19 @@ class CEdgeGlow : public IHyprWindowDecoration {
 class CGlowPassElement : public IPassElement {
   public:
     struct SGlowData {
-        CEdgeGlow* deco = nullptr;
-        float      a    = 1.0f;
+        CEdgeGlow*                       deco = nullptr;
+        PHLMONITOR                       monitor = nullptr;
+        float                            a    = 1.0f;
+        Render::SWindowRenderPresentation presentation;
     };
 
     CGlowPassElement(const SGlowData& data) : m_data(data) {}
     virtual ~CGlowPassElement() = default;
 
-    virtual std::vector<UP<IPassElement>> draw() override;
-    virtual bool             needsLiveBlur() override { return false; }
-    virtual bool             needsPrecomputeBlur() override { return false; }
-    virtual bool             disableSimplification() override { return true; }
+    virtual std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override;
+    virtual bool             needsLiveBlur(Render::CRenderContext& ctx) override { return false; }
+    virtual bool             needsPrecomputeBlur(Render::CRenderContext& ctx) override { return false; }
+    virtual bool             disableSimplification(Render::CRenderContext& ctx) override { return true; }
     virtual const char*      passName() override { return "CGlowPassElement"; }
     virtual ePassElementType type() override { return EK_CUSTOM; }
 
